@@ -1,0 +1,9 @@
+{
+    "name": "onkar",
+    "age": 22,
+    "number": -3.6,
+    "properties": {
+        "skills": ["\"fast\"", "smart", 1.6],
+        "null": null
+    }
+}
