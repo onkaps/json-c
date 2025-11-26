@@ -76,15 +76,6 @@ int json_lexer_init(json_lexer *lexer, char *buffer, unsigned int buffer_len) {
     return 0;
 }
 
-static json_token json_lexer_literal_to_token(char *literal) {
-    if (strcmp(literal, "null") == 0) {
-        return (json_token) {.kind = JSON_TOKEN_NULL, .value = NULL};
-    } else if (strcmp(literal, "true") == 0 || strcmp(literal, "false") == 0){
-        return (json_token) {.kind = JSON_TOKEN_BOOLEAN, .value = literal};
-    } else {
-        return (json_token) {.kind = JSON_TOKEN_ILLEGAL, .value = literal};
-    }
-}
 
 static int json_lexer_tokenize_ident(json_lexer *lexer, json_token *token) {
     int result = 0;
@@ -101,13 +92,20 @@ static int json_lexer_tokenize_ident(json_lexer *lexer, json_token *token) {
         slice.len += 1;
         json_lexer_read(lexer);
     }
-    ds_string_slice_to_owned(&slice, &value);
+    if (ds_string_slice_to_owned(&slice, &value) != 0) {
+        DS_LOG_ERROR("Could not allocate string");
+        return_defer(1);
+    }
 
-    json_token t = json_lexer_literal_to_token(value);
-    t.pos = position;
+    if (strcmp(value, "null") == 0) {
+        *token = (json_token) {.kind = JSON_TOKEN_NULL, .value = NULL, .pos = position};
+    } else if (strcmp(value, "true") == 0 || strcmp(value, "false") == 0){
+        *token = (json_token) {.kind = JSON_TOKEN_BOOLEAN, .value = value, .pos = position};
+    } else {
+        *token = (json_token) {.kind = JSON_TOKEN_ILLEGAL, .value = value, .pos = position};
+    }
 
-    *token = t;
-    return_defer(0);
+
 defer:
     return result;
 }
@@ -218,19 +216,7 @@ int json_lexer_next(json_lexer *lexer, json_token *token) {
         return_defer(json_lexer_tokenize_string(lexer, token));
 
     } else if (islower(lexer->ch)) { // TODO: confuse between islower is better of isapha works
-        char *value = NULL;
-        ds_string_slice slice = {.str = (char *)lexer->buffer + lexer->pos, .len = 0};
-        while (islower(lexer->ch)) {
-            slice.len += 1;
-            json_lexer_read(lexer);
-        }
-        ds_string_slice_to_owned(&slice, &value);
-
-        json_token t = json_lexer_literal_to_token(value);
-        t.pos = position;
-
-        *token = t;
-        return_defer(0);
+        return_defer(json_lexer_tokenize_ident(lexer, token));
     } else {
         char *value = NULL;
         ds_string_slice slice = {.str = (char *)lexer->buffer + lexer->pos, .len = 1};
@@ -292,7 +278,7 @@ int main(int argc, char **argv) {
 
     json_lexer_init(&lexer, buffer, buffer_len);
     do {
-        token = json_lexer_next(&lexer);
+        json_lexer_next(&lexer, &token);
         switch (token.kind) {
             
         case JSON_TOKEN_LBREACE: printf("T[\n");break;
