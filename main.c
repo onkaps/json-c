@@ -93,7 +93,7 @@ static int json_lexer_tokenize_ident(json_lexer *lexer, json_token *token) {
         json_lexer_read(lexer);
     }
     if (ds_string_slice_to_owned(&slice, &value) != 0) {
-        DS_LOG_ERROR("Could not allocate string");
+        DS_LOG_ERROR("Could not allocate identifier");
         return_defer(1);
     }
 
@@ -220,9 +220,13 @@ int json_lexer_next(json_lexer *lexer, json_token *token) {
     } else {
         char *value = NULL;
         ds_string_slice slice = {.str = (char *)lexer->buffer + lexer->pos, .len = 1};
-
-        ds_string_slice_to_owned(&slice, &value);
         json_lexer_read(lexer);
+
+        if (ds_string_slice_to_owned(&slice, &value) != 0) {
+            DS_LOG_ERROR("Could not allocate Illegal");
+            return_defer(1);
+        }
+
         *token = (json_token) {.kind = JSON_TOKEN_ILLEGAL, .value = value, .pos = position};
         return_defer(0);
     }
