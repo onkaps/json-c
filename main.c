@@ -1,3 +1,4 @@
+#include <assert.h>
 #include <ctype.h>
 #define DS_IO_IMPLEMENTATION
 #define DS_AP_IMPLEMENTATION
@@ -61,7 +62,7 @@ static void json_lexer_skip_whitespace(json_lexer *lexer) {
 }
 
 int json_lexer_init(json_lexer *lexer, char *buffer, unsigned int buffer_len);
-json_token json_lexer_next(json_lexer *lexer);
+int json_lexer_next(json_lexer *lexer, json_token *token);
 void json_lexer_free(json_lexer *lexer);
 
 int json_lexer_init(json_lexer *lexer, char *buffer, unsigned int buffer_len) {
@@ -85,59 +86,137 @@ static json_token json_lexer_literal_to_token(char *literal) {
     }
 }
 
-json_token json_lexer_next(json_lexer *lexer) {
+static int json_lexer_tokenize_ident(json_lexer *lexer, json_token *token) {
+    int result = 0;
+    unsigned int position = lexer->pos;
+    char *value = NULL;
+
+    if (islower(lexer->ch) == 0) {
+        DS_LOG_ERROR("The given buffer is not an ident: expected islower, got '%c'", lexer->ch);
+        return_defer(1);
+    }
+
+    ds_string_slice slice = {.str = (char *)lexer->buffer + lexer->pos, .len = 0};
+    while (islower(lexer->ch)) {
+        slice.len += 1;
+        json_lexer_read(lexer);
+    }
+    ds_string_slice_to_owned(&slice, &value);
+
+    json_token t = json_lexer_literal_to_token(value);
+    t.pos = position;
+
+    *token = t;
+    return_defer(0);
+defer:
+    return result;
+}
+
+static int json_lexer_tokenize_string(json_lexer *lexer, json_token *token) {
+    int result = 0;
+    unsigned int position = lexer->pos;
+    char *value = NULL;
+
+    if (lexer->ch != '"') {
+        DS_LOG_ERROR("The given buffer is not a string: expected '\"', got '%c'", lexer->ch);
+        return_defer(1);
+    }
+    json_lexer_read(lexer);
+
+    ds_string_slice slice = {.str = (char *)lexer->buffer + lexer->pos, .len = 0};
+        // && lexer->ch != EOF - might be useful
+    while (lexer->ch != '"') {
+        char ch = lexer->ch;
+        slice.len += 1;
+        json_lexer_read(lexer);
+
+        if (ch == '\\' && lexer->ch == '"') {
+            slice.len += 1;
+            json_lexer_read(lexer);
+        }
+    }
+    json_lexer_read(lexer);
+        //TODO: Can fail
+    if (ds_string_slice_to_owned(&slice, &value) != 0) {
+        DS_LOG_ERROR("Could not allocate string");
+        return_defer(1);
+    }
+
+    *token = (json_token) {
+        .kind = JSON_TOKEN_STRING,
+        .value = value,
+        .pos = position,
+    };
+
+defer:
+    return result;
+}
+
+int json_lexer_next(json_lexer *lexer, json_token *token) {
+    int result = 0;
     json_lexer_skip_whitespace(lexer);
 
     unsigned int position = lexer->pos;
     if (lexer->ch == EOF) {
         json_lexer_read(lexer);
-        return (json_token) {
+        *token = (json_token) {
             .kind = JSON_TOKEN_EOF,
             .value = NULL,
             .pos = position,
         };
+        return_defer(0);
     } else if (lexer->ch == '{') {
         json_lexer_read(lexer);
-        return (json_token) {
+        *token = (json_token) {
             .kind = JSON_TOKEN_LSQURLY,
             .value = "{",
             .pos = position,
         };
+        return_defer(0);
     } else if (lexer->ch == '}') {
         json_lexer_read(lexer);
-        return (json_token) {
+        *token = (json_token) {
             .kind = JSON_TOKEN_RSQURLY,
-            .value = "{",
+            .value = "}",
             .pos = position,
         };
+        return_defer(0);
     } else if (lexer->ch == '[') {
         json_lexer_read(lexer);
-        return (json_token) {
+        *token = (json_token) {
             .kind = JSON_TOKEN_LBREACE,
-            .value = "{",
+            .value = "[",
             .pos = position,
         };
+        return_defer(0);
     } else if (lexer->ch == ']') {
         json_lexer_read(lexer);
-        return (json_token) {
+        *token = (json_token) {
             .kind = JSON_TOKEN_RBREACE,
-            .value = "{",
+            .value = "]",
             .pos = position,
         };
+        return_defer(0);
     } else if (lexer->ch == ':') {
         json_lexer_read(lexer);
-        return (json_token) {
+        *token = (json_token) {
             .kind = JSON_TOKEN_COLON,
-            .value = "{",
+            .value = ":",
             .pos = position,
         };
+        return_defer(0);
     } else if (lexer->ch == ',') {
         json_lexer_read(lexer);
-        return (json_token) {
+        *token = (json_token) {
             .kind = JSON_TOKEN_COMMA,
-            .value = "{",
+            .value = ",",
             .pos = position,
         };
+        return_defer(0);
+    } else if (lexer->ch == '"') {
+
+        return_defer(json_lexer_tokenize_string(lexer, token));
+
     } else if (islower(lexer->ch)) { // TODO: confuse between islower is better of isapha works
         char *value = NULL;
         ds_string_slice slice = {.str = (char *)lexer->buffer + lexer->pos, .len = 0};
@@ -150,16 +229,20 @@ json_token json_lexer_next(json_lexer *lexer) {
         json_token t = json_lexer_literal_to_token(value);
         t.pos = position;
 
-        return t;
+        *token = t;
+        return_defer(0);
     } else {
         char *value = NULL;
         ds_string_slice slice = {.str = (char *)lexer->buffer + lexer->pos, .len = 1};
 
         ds_string_slice_to_owned(&slice, &value);
         json_lexer_read(lexer);
-        return (json_token) {.kind = JSON_TOKEN_ILLEGAL, .value = value, .pos = position};
+        *token = (json_token) {.kind = JSON_TOKEN_ILLEGAL, .value = value, .pos = position};
+        return_defer(0);
     }
 
+defer:
+    return result;
 }
 
 void json_lexer_free(json_lexer *lexer) {
@@ -218,22 +301,16 @@ int main(int argc, char **argv) {
         case JSON_TOKEN_RSQURLY: printf("T}\n");break;
         case JSON_TOKEN_COLON: printf("T:\n");break;
         case JSON_TOKEN_COMMA: printf("T,\n");break;
-        case JSON_TOKEN_BOOLEAN: printf("Tboolen: %s\n", token.value);break;
+        case JSON_TOKEN_BOOLEAN: printf("Tboolen= %s\n", token.value);break;
         case JSON_TOKEN_NUMBER: printf("Tnumber\n");break;
-        case JSON_TOKEN_STRING: printf("Tstring\n");break;
+        case JSON_TOKEN_STRING: printf("Tstring= %s\n", token.value);break;
         case JSON_TOKEN_NULL: printf("Tnull\n");break;
         case JSON_TOKEN_EOF: printf("Teof\n");break;
-        case JSON_TOKEN_ILLEGAL: printf("Tillegal: %s\n", token.value);break;
+        case JSON_TOKEN_ILLEGAL: printf("Tillegal= %s\n", token.value);break;
             break;
         }
     } while (token.kind != JSON_TOKEN_EOF);
-
-
  
-
-
-
-
 
 defer:
     json_lexer_free(&lexer);
