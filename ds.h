@@ -1576,6 +1576,16 @@ DSHDEF void ds_string_slice_free(ds_string_slice *ss) {
 //
 // Returns:
 // - the number of bytes read
+
+// DSHDEF long ds_io_read_file(const char *filename, char **buffer) {
+//     int result = 0;
+//     FILE *file = NULL;
+//     ds_string_builder sb;
+//     ds_string_builder_init(&sb);
+
+//     if 
+// }
+
 DSHDEF long ds_io_read(const char *filename, char **buffer, const char *mode) {
     long result = 0;
 

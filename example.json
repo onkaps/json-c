@@ -2,6 +2,7 @@
     "name": "onkar",
     "age": 22,
     "number": -3.6,
+    "alive": true,
     "properties": {
         "skills": ["\"fast\"", "smart", 1.6],
         "null": null
